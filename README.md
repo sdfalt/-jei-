@@ -401,10 +401,17 @@ r40~r43 正是栽在这里）：客户端上缺任意一个都没有可打补丁
 
 | 文件 | 谁读它 | 写作约束 |
 | --- | --- | --- |
-| `README.md`（本文件） | 看源码 / 网页的人 | 无约束，写得越细越好 |
+| `README.md`（本文件） | 看源码 / 网页的人 | 无约束，写得越细越好；标题带当前 r 号，〈安装〉一节的 jar 文件名必须是最新 r 号 |
 | `src/main/resources/META-INF/neoforge.mods.toml` 的 `description` | 游戏内「模组列表」、NeoForge 系启动器 | 三段引号的字面量字符串，可换行 |
 | `src/main/resources/META-INF/mods.toml` 的 `description` | 只认旧文件名的 HMCL | **必须是单行普通字符串，且整份文件不能有任何注释**，否则老解析器会读挂 |
 | `src/main/resources/mcmod.info` 的 `description` | PCL2 社区版 | 必须是**合法 JSON**（一个逗号/引号错了整份就没了），也是单行 |
+
+另有一份**只给玩家看的版本对照表** `docs/version-compatibility-matrix.md`，每轮出新包都要同步它，
+漏改会被玩家当成「文档还停在旧版」（r72 之后就栽过一次：第三节举例的 jar 名一直写着 `…-r65.jar`，
+玩家据此以为最新版是 r65）。它的固定更新点是五处：① 开头 ★「一眼结论」那一行的 r 号与格雷快照；
+② 「本表最后更新」的 r 号；③ 〈一〉第 1 条「目前 rXX」；④ 〈二〉表头的「现在用 rXX」列名＋新快照一行；
+⑤ 〈三〉表的最后一行（新 r 号）＋举例 jar 名＋〈三〉上面那句「当前最新的一颗」。**历史行里的旧 r 号一律不动**
+（那是流水账），但任何**指向当前版**的位置都必须换新号。
 
 前三份的 `version` 字段都写的是 `${mod_version}`，由 `build.gradle` 的 `processResources` 从
 `gradle.properties` 现读——所以**改版本只改 `gradle.properties` 一处**，日志、报告、聊天摘要里显示的

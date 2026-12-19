@@ -112,6 +112,12 @@ final class ClientIconFixupPolling {
             player.displayClientMessage(Component.literal(head + JeiDiagnostics.chatSummary()), false);
             player.displayClientMessage(Component.literal(head + "补注册状态："
                     + GtRegistrationBackfill.summary()), false);
+            // r78：随包翻译生效回执——新格雷组合下玩家唯一还看得见的老毛病就是子分类标题
+            // 露出注册键名，这里直接给一句「补齐的键全在位」；缺键时由下面的 ⚠ 行报警。
+            String langReceipt = FixHealth.langReceiptLine();
+            if (langReceipt != null) {
+                player.displayClientMessage(Component.literal(head + langReceipt), false);
+            }
             // r24：多方块 3D 结构图位置校正的状态。只在装了 ModularUI（格雷界面库）时才说，
             // 没装的话格雷配方页本来就不走那条渲染链，讲这句只会让人多看一行废话。
             if (!"(没装)".equals(FixReport.modVersion("modularui"))) {

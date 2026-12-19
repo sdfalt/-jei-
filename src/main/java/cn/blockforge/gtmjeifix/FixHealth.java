@@ -139,8 +139,9 @@ final class FixHealth {
     // ---------------- 入口 ----------------
 
     /**
-     * 幂等：把六项修复各判一遍（r70 起）、写进报告与日志。重复调用只有第一次会落盘，
-     * 但返回值（{@link #summaryLine()} 等）永远现算，配置开关中途变了也能如实反映。
+     * 幂等：把六项修复各判一遍（r70 起）、外加 r78 的随包翻译核验，写进报告与日志。
+     * 重复调用只有第一次会落盘，但返回值（{@link #summaryLine()} 等）永远现算，
+     * 配置开关中途变了、语言切换了都能如实反映。
      */
     static void runOnce() {
         boolean first;
@@ -156,6 +157,7 @@ final class FixHealth {
             ITEMS.add(checkRecipeGuiLogicCompat());
             ITEMS.add(checkMultiblockOffset());
             ITEMS.add(checkMenuKeepOnScreen());
+            ITEMS.add(checkLangTranslations());
             jarDupWarning = findDuplicateJars();
         } catch (Throwable t) {
             LOGGER.debug("[gtm_jei_startup_fix] 校正自检没跑完（不影响游戏）：{}", t.toString());
@@ -350,6 +352,105 @@ final class FixHealth {
                 "注入目标都在，只是本次还没打开过任何 ModularUI 界面");
     }
 
+    // ---------------- r78：随包翻译核验 ----------------
+
+    /** r68 补的 8 个子分类标题键（格雷官方至今漏发，build 164 复核：官方 9 份语言文件里 0 命中）。 */
+    private static final String[] LANG_RECIPE_CATEGORY_KEYS = {
+            "recipe_category.gtceu.ore_crushing",
+            "recipe_category.gtceu.ore_forging",
+            "recipe_category.gtceu.ore_bathing",
+            "recipe_category.gtceu.chem_dyes",
+            "recipe_category.gtceu.ingot_molding",
+            "recipe_category.gtceu.arc_furnace_recycling",
+            "recipe_category.gtceu.macerator_recycling",
+            "recipe_category.gtceu.extractor_recycling",
+    };
+
+    /** r69 补的 2 个终端按钮键（官方全语言漏发）。 */
+    private static final String[] LANG_TERMINAL_KEYS = {
+            "gtceu.terminal.clear_multi",
+            "gtceu.terminal.clear_preference",
+    };
+
+    /** r69 预览页三句硬编码英文换中文用的自有键（仅 zh 系语言会用到，放在本模组命名空间）。 */
+    private static final String[] LANG_PREVIEW_KEYS = {
+            "gtm_jei_startup_fix.preview.tooltip.world_preview",
+            "gtm_jei_startup_fix.preview.tooltip.flip",
+            "gtm_jei_startup_fix.preview.tooltip.layer",
+    };
+
+    /**
+     * 这批补齐翻译键有译文覆盖的语言：子分类标题＝官方自写的 de_de/pt_br/zh_tw ＋ 随包补的
+     * en_us/ja_jp/ru_ru/uk_ua/zh_cn；终端两键＝随包补的同样 8 份。表外语言（如 ko_kr）
+     * 官方与本模组都没有译文，配方页显示键名属正常，不报警。
+     */
+    private static final java.util.Set<String> LANG_COVERED_LOCALES = java.util.Set.of(
+            "en_us", "zh_cn", "zh_tw", "de_de", "pt_br", "ja_jp", "ru_ru", "uk_ua");
+
+    /**
+     * r78 新增：<b>随包翻译到底有没有生效</b>的运行时回执。
+     *
+     * <p>背景：格雷 {@code GTRegistrate.recipeCategory} 带 lang 参数的重载在转调时把 lang 丢了
+     * （官方笔误，build 164 字节码复核仍在），8 个配方子分类的标题翻译官方从未生成——
+     * 不装本模组时页面只能把 {@code recipe_category.gtceu.*} 原始键名当名字显示。
+     * r68/r69 起我们随 jar 在 {@code gtceu} 命名空间补了这批键，机制是
+     * {@code ClientLanguage.loadFrom} 会把同一路径在<b>所有模组 jar</b> 里的实例逐份读进同一张表
+     * （1.21.1 真字节码核实）。本条自检就是拿当前语言的成品翻译表逐键回查，给玩家一个
+     * 「装了补丁之后名字到底修好没有」的直接答案——尤其因为这是新格雷组合下唯一还剩的显示问题。
+     *
+     * <p>只在客户端路径被调用（与其余自检同款）；语言表还没加载（时机太早）只说「稍后再查」，
+     * 绝不误报。
+     */
+    private static Item checkLangTranslations() {
+        net.minecraft.locale.Language language;
+        String locale;
+        try {
+            language = net.minecraft.locale.Language.getInstance();
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            locale = (mc == null || mc.options == null) ? null : mc.options.languageCode;
+        } catch (Throwable t) {
+            return new Item("随包翻译核验", Verdict.UNCLEAR, "读不到客户端语言（不影响游戏）");
+        }
+        if (locale == null || locale.isEmpty()) locale = "en_us";
+        // 哨兵键：原版 en_us 一定在表里——读不到说明语言文件还没加载完（时机太早），不下结论
+        if (!language.has("menu.singleplayer")) {
+            return new Item("随包翻译核验", Verdict.WAIT_USE,
+                    "语言文件还没加载完——到主菜单或进世界后再敲 /gtmfix status 查");
+        }
+        boolean covered = LANG_COVERED_LOCALES.contains(locale);
+        boolean zh = locale.startsWith("zh");
+        if (!covered && !zh) {
+            return new Item("随包翻译核验", Verdict.NO_TARGET_MOD,
+                    "当前语言 " + locale + "：官方与本模组都没有这批译文，配方页显示键名属正常（想看中文请把游戏语言切成简体中文）");
+        }
+        List<String> missing = new ArrayList<>();
+        int checked = 0;
+        if (covered) {
+            for (String k : LANG_RECIPE_CATEGORY_KEYS) {
+                checked++;
+                if (!language.has(k)) missing.add(k);
+            }
+            for (String k : LANG_TERMINAL_KEYS) {
+                checked++;
+                if (!language.has(k)) missing.add(k);
+            }
+        }
+        if (zh) {
+            for (String k : LANG_PREVIEW_KEYS) {
+                checked++;
+                if (!language.has(k)) missing.add(k);
+            }
+        }
+        if (missing.isEmpty()) {
+            return new Item("随包翻译核验", Verdict.LANDED,
+                    "当前语言 " + locale + "：" + checked + " 个补齐翻译键全部在位（配方子分类标题不再露出注册键名）");
+        }
+        return new Item("随包翻译核验", Verdict.FIRED_NEVER,
+                "当前语言 " + locale + "：应有 " + checked + " 个补齐翻译键、实际缺 " + missing.size()
+                        + " 个（" + String.join("、", missing)
+                        + "）——请确认装的是 r68 及以后的本模组 jar 且 mods 里只留最新一份；仍缺请把现场报告发给作者");
+    }
+
     // ---------------- 预检的小工具 ----------------
 
     private enum TargetCheck { OK, CLASS_GONE, METHOD_GONE, UNKNOWN }
@@ -405,6 +506,20 @@ final class FixHealth {
         return "⚠ 界面校正本次可能未生效（" + String.join("；", bad)
                 + "）。多半是格雷 / ModularUI / JEI 更新导致的，其余修复不受影响；"
                 + "请把 " + FixReport.logHint() + "（或 /gtmfix report 指路的文件）发给作者，一眼能定位。";
+    }
+
+    /**
+     * r78：进世界聊天栏用的「随包翻译生效回执」一行。
+     * 只在「全部在位」时说话（给玩家一个直接答案：子分类名字已经修好）；
+     * 缺键的 ⚠ 由 {@link #warningLine()} 统一报，这里不重复；其余状态保持安静。
+     */
+    static String langReceiptLine() {
+        for (Item i : ITEMS) {
+            if ("随包翻译核验".equals(i.name) && i.verdict == Verdict.LANDED) {
+                return "随包翻译核验：" + i.detail;
+            }
+        }
+        return null;
     }
 
     /** mods 文件夹里同名 jar 只有一份（或读不了）时返回 null，否则返回一句 ⚠ 提示。 */
